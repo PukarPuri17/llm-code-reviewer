@@ -48,3 +48,23 @@ class TestParseResponse:
         result = parse_response(raw)
         for item in result['bugs']:
             assert not item.startswith(('•', '*', '-'))
+
+    def test_code_block_stays_with_its_finding(self):
+        """A code block belongs to the bullet above it, not to new findings."""
+        for pad in ('  ', ''):
+            raw = (f"BUGS:\n- **Off by one** in the loop\n{pad}```python\n{pad}for i in range(n):\n"
+                   f"{pad}    quality: 1\n{pad}```\n- Second bug\nSECURITY: None identified.\nQUALITY: - Add docstring")
+            result = parse_response(raw)
+            assert result['bugs'] == ["Off by one in the loop\nfor i in range(n):\n    quality: 1", "Second bug"]
+            assert result['quality'] == ["Add docstring"]
+
+    def test_heading_styles(self):
+        """Markdown headings do not leak ':' or 'None identified' into findings."""
+        for style in ('{}:', '## {}', '## {}:', '**{}:**', '**{}**:'):
+            raw = '\n'.join([style.format('BUGS'), '- One', style.format('SECURITY'), 'None identified.',
+                             style.format('QUALITY'), '- None identified'])
+            assert parse_response(raw) == {'bugs': ['One'], 'security': [], 'quality': []}, style
+
+    def test_wrapped_and_nested_lines_join_their_finding(self):
+        raw = "BUGS:\n- First line\n  wrapped\n  - detail\n- Second"
+        assert parse_response(raw)['bugs'] == ["First line\nwrapped\n- detail", "Second"]
