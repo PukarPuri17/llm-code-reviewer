@@ -6,6 +6,16 @@ import re
 from typing import Dict, List
 
 
+# Matches "BUGS:", "## BUGS", "## BUGS:", "**BUGS:**" and "**BUGS**:" at the start of a line.
+HEADING = re.compile(
+    r'^\s*(?:(?:#+\s*|\*\*)\**(BUGS|SECURITY|QUALITY)\b\**\s*:?\**|(BUGS|SECURITY|QUALITY)\s*:\**)\s*(.*)$',
+    re.IGNORECASE,
+)
+BULLET = re.compile(r'^(\s*)[-*•]\s+(.*)$')
+BOLD = re.compile(r'\*\*(?=\S)(.+?)(?<=\S)\*\*')
+NONE_FOUND = re.compile(r'^\W*none identified\W*$', re.IGNORECASE)
+
+
 def parse_response(raw_text: str) -> Dict[str, List[str]]:
     """
     Parses raw Claude feedback into structured categories.
@@ -26,27 +36,48 @@ def parse_response(raw_text: str) -> Dict[str, List[str]]:
         }
     """
     result = {'bugs': [], 'security': [], 'quality': []}
+    items = None          # The section being filled; None until the first heading
+    base_indent = None    # Indent of the section's top-level bullets
+    fence_indent = None   # Indent of the open code block; None outside one
 
-    section_patterns = {
-      'bugs':     r'(?:##\s*BUGS|BUGS:)\s*(.*?)(?=##\s*SECURITY|SECURITY:|##\s*QUALITY|QUALITY:|$)',
-    'security': r'(?:##\s*SECURITY|SECURITY:)\s*(.*?)(?=##\s*BUGS|BUGS:|##\s*QUALITY|QUALITY:|$)',
-    'quality':  r'(?:##\s*QUALITY|QUALITY:)\s*(.*?)(?=##\s*BUGS|BUGS:|##\s*SECURITY|SECURITY:|$)',
-    }
+    for line in raw_text.split('\n'):
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip())
 
-    for key, pattern in section_patterns.items():
-        match = re.search(pattern, raw_text, re.DOTALL | re.IGNORECASE)
-        if match:
-            section_text = match.group(1).strip()
+        # Code blocks stay with the finding they belong to.
+        if stripped.startswith('```'):
+            fence_indent = indent if fence_indent is None else None
+            continue
+        if fence_indent is not None:
+            if items is not None:
+                code = line[min(indent, fence_indent):].rstrip()
+                if items:
+                    items[-1] += '\n' + code
+                else:
+                    items.append(code)
+            continue
 
-            if section_text.lower().startswith('none identified'):
-                continue
+        heading = HEADING.match(line)
+        if heading:
+            items = result[(heading.group(1) or heading.group(2)).lower()]
+            base_indent = None
+            line = stripped = heading.group(3).strip()
+            indent = 0
 
-            items = [
-                line.strip().lstrip('-*•# ').strip()
-                for line in section_text.split('\n')
-                if line.strip() and line.strip() not in ['-', '*', '•']
-            ]
+        if items is None or not stripped or stripped in ('-', '*', '•'):
+            continue
+        if NONE_FOUND.match(stripped):
+            continue
 
-            result[key] = [item for item in items if item]
+        bullet = BULLET.match(line)
+        text = BOLD.sub(r'\1', bullet.group(2) if bullet else stripped)
+        if bullet and base_indent is None:
+            base_indent = indent
+
+        # Indented lines and nested bullets continue the finding above them.
+        if items and indent > (base_indent or 0):
+            items[-1] += '\n' + ('- ' + text if bullet else text)
+        else:
+            items.append(text)
 
     return result

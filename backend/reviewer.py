@@ -20,6 +20,10 @@ QUALITY: List code quality improvements. Use bullet points.
 
 If a section has no issues, write exactly: None identified.
 
+Do not set yourself a word, page or item target. Keep each point tight, but never shorten the review by leaving points out: the reader uses it as the full record, so anything omitted is lost to them.
+
+When a quote or code block belongs to a bullet, indent it under that bullet so the list stays one list.
+
 Code:
 {code}
 """
@@ -55,16 +59,22 @@ def call_llm_api(prompt: str) -> str:
         client = anthropic.Anthropic(api_key=os.getenv("LLM_API_KEY"))
 
         message = client.messages.create(
-            model="claude-haiku-4-5-20251001",  # Fast and cost-effective
-            max_tokens=1024,                     # Cap response length to control cost
-            temperature=0.2,                     # Low temperature = more consistent output
+            model="claude-opus-5-6",
+            max_tokens=16000,  # Covers thinking as well as the review itself
             messages=[
                 {"role": "user", "content": prompt}
             ]
         )
 
-        return message.content[0].text
+        # A stopped review must not be mistaken for "no issues found".
+        if message.stop_reason == "refusal":
+            raise RuntimeError("Claude declined to review this code.")
 
+        # Thinking blocks can come first, so pick out the text blocks by type.
+        return "".join(block.text for block in message.content if block.type == "text")
+
+    except RuntimeError:
+        raise
     except anthropic.AuthenticationError:
         raise RuntimeError("Invalid API key. Check your .env file.")
     except anthropic.RateLimitError:

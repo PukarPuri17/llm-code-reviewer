@@ -39,10 +39,21 @@ class TestCallLLMApi:
         mock_client = MagicMock()
         mock_anthropic_class.return_value = mock_client
         mock_client.messages.create.return_value.content = [
-            MagicMock(text="BUGS: None identified.\nSECURITY: None identified.\nQUALITY: Add docstring.")
+            MagicMock(type="thinking", text="not part of the review"),
+            MagicMock(type="text", text="BUGS: None identified.\nSECURITY: None identified.\nQUALITY: Add docstring.")
         ]
         result = call_llm_api("test prompt")
         assert "QUALITY" in result
+        assert "not part of the review" not in result
+
+    @patch('reviewer.anthropic.Anthropic')
+    def test_refusal_raises_runtime_error(self, mock_anthropic_class):
+        """A refused review must raise an error, not look like clean code."""
+        mock_client = MagicMock()
+        mock_anthropic_class.return_value = mock_client
+        mock_client.messages.create.return_value = MagicMock(stop_reason="refusal", content=[])
+        with pytest.raises(RuntimeError, match='declined'):
+            call_llm_api('test prompt')
 
     @patch('reviewer.anthropic.Anthropic')
     def test_api_timeout_raises_runtime_error(self, mock_anthropic_class):

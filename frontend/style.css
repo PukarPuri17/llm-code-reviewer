@@ -172,6 +172,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .panel ul { list-style: none; padding: 0; }
 
 .panel ul li {
+  white-space: pre-wrap;
   font-size: 0.85rem;
   padding: 6px 0;
   border-bottom: 1px solid #2d3748;
